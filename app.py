@@ -469,6 +469,7 @@ def subs_auto(hash: str = Body(..., embed=True)):
 def _start_jobs():
     jobs.start()
     threading.Thread(target=software.winget_refresh, daemon=True).start()  # индексът на winget (веднъж седмично)
+    threading.Thread(target=software.fdroid_refresh, daemon=True).start()  # индексът на F-Droid (седмично)
     # библиотека от друга машина (напр. копирана от Windows в Docker) или липсваща -> сканира се наново
     if not any(it["path"].startswith(tuple(config.LIBRARY_ROOTS)) for it in lib.items):
         lib.rescan()

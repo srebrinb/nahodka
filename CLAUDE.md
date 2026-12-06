@@ -256,8 +256,14 @@ python app.py       # http://127.0.0.1:8765 (слуша на 0.0.0.0, т.е. и 
 - **GitHub**: `search/repositories` (без токен 10/мин, 60 заявки/час общо; `BGT_GITHUB_TOKEN` в `local.env`).
   Файлове от последния не-pre-release; SHA256 от полето `digest` на asset-а. Адресът трябва да е
   `https://github.com/<repo>/releases/download/…`.
-- **F-Droid**: търсене `search.f-droid.org/api/search_apps`, версии `f-droid.org/api/v1/packages/<pkg>`, APK
-  `f-droid.org/repo/<pkg>_<versionCode>.apk` (без SHA256, но APK-то е подписано). Полезно за Onyx Boox.
+- **F-Droid**: търсене `search.f-droid.org/api/search_apps`; версиите от локален индекс `data/fdroid.db`
+  (от `repo/index-v2.json`, ~76 MB → ~3 MB, седмично, **в отделен процес** `python software.py --fdroid-index`,
+  за да се освободи паметта; ~6 s). Таблица `versions(pkg, vc, vname, abi, size, sha256, file, added)`.
+  APK `f-droid.org/repo/<pkg>_<versionCode>.apk`, проверява се по SHA256. Без индекса → API v1 (без архитектура).
+  **`suggestedVersionCode` от API v1 често е сборката за x86** (726 от ~5100 пакета имат отделни APK по
+  архитектура, напр. KOReader: 119461 armv7, 119462 arm64, 119463 x86). Затова „препоръчана“ = последната версия с
+  най-добра архитектура по `config.FDROID_ABIS` (`BGT_FDROID_ABIS`, по подразбиране arm64-v8a, armeabi-v7a) –
+  Onyx Boox е ARM. Препоръчаната е най-отгоре, архитектурата е в етикета и в името на файла.
 - Тествано: търсене в трите (7zip, koreader, libreoffice); теглене 7-Zip от winget и 7zr.exe от GitHub с ✔ SHA256;
   грешен SHA256 → файлът се изтрива; APK от F-Droid; UI в headless Edge (търсене → „Файлове ▾“ → „⬇ Изтегли“).
 
@@ -294,3 +300,11 @@ python app.py       # http://127.0.0.1:8765 (слуша на 0.0.0.0, т.е. и 
   проверката е само по SHA256 от winget. Не е инсталиран.
 - `/api/status` вече кешира броенето по категории (до смяна на mtime на catalog.db): беше ~2–5 s при всяко
   извикване, сега ~5 ms. Библиотеката с книги не брои два пъти торент, чиито файлове SMB вече показва.
+
+## Тест с APK от F-Droid (2026-12-06, по искане на потребителя)
+- Първият опит свали „препоръчаната“ по API v1 = **x86** сборка на KOReader
+  (`N:\Other\Software\Android\KOReader v2026.07.1 (119463).apk`, SHA256 5f68ac48… съвпада с индекса) –
+  неизползваема на Boox. Оттам индексът и ARM препоръката. Този x86 файл е оставен на N: (не е изтрит).
+- Вторият опит през UI: `KOReader v2026.07.1 arm64-v8a (119462).apk`, „SHA256 ✔“, ~5 s за 29 MB.
+- При тестове с headless Edge: циклите за чакане с голям таван понякога „висят“ до тавана; ползвай
+  `performance.now()` цикъл с изрична проверка (както в последния тест) — самото UI е бързо (<1 s).

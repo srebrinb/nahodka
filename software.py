@@ -6,6 +6,8 @@
 """
 import re
 import sqlite3
+import subprocess
+import sys
 import threading
 import time
 import zipfile
@@ -280,27 +282,109 @@ def search_fdroid(q):
     return out
 
 
+# Локален индекс (index-v2.json, ~76 MB -> data/fdroid.db, няколко MB): архитектура и SHA256 за всяко APK.
+# Без него API v1 не казва архитектурата, а suggestedVersionCode често е сборката за x86 (726 от ~5100 пакета
+# имат отделни APK по архитектура) – неизползваема на Onyx Boox (ARM).
+FD_DB = config.DATA_DIR / "fdroid.db"
+FD_INDEX = "https://f-droid.org/repo/index-v2.json"
+_fd_state = {"updating": False, "error": ""}
+
+
+def fdroid_refresh(force=False):
+    """Пуска отделен процес (паметта за 76 MB JSON се освобождава веднага след това)."""
+    if not force and FD_DB.exists() and time.time() - FD_DB.stat().st_mtime < WG_MAX_AGE:
+        return False
+    if _fd_state["updating"]:
+        return False
+    _fd_state["updating"] = True
+    try:
+        r = subprocess.run([sys.executable, str(Path(__file__).resolve()), "--fdroid-index"],
+                           capture_output=True, text=True, timeout=900)
+        _fd_state["error"] = "" if r.returncode == 0 else (r.stderr or r.stdout)[-300:]
+        return r.returncode == 0
+    except Exception as e:
+        _fd_state["error"] = str(e)[:200]
+        return False
+    finally:
+        _fd_state["updating"] = False
+
+
+def _build_fdroid_index():
+    import json
+    config.DATA_DIR.mkdir(exist_ok=True)
+    js, tmp = FD_DB.with_suffix(".json"), FD_DB.with_suffix(".tmp")
+    with S.get(FD_INDEX, stream=True, timeout=120) as r:
+        r.raise_for_status()
+        with open(js, "wb") as f:
+            for chunk in r.iter_content(1 << 16):
+                f.write(chunk)
+    with open(js, encoding="utf-8") as f:
+        d = json.load(f)
+    tmp.unlink(missing_ok=True)
+    c = sqlite3.connect(tmp)
+    c.execute("CREATE TABLE versions(pkg TEXT, vc INTEGER, vname TEXT, abi TEXT, size INTEGER, sha256 TEXT, "
+              "file TEXT, added INTEGER)")
+    c.executemany("INSERT INTO versions VALUES(?,?,?,?,?,?,?,?)", [
+        (pkg, v["manifest"]["versionCode"], v["manifest"].get("versionName", ""),
+         ",".join(v["manifest"].get("nativecode") or []), v["file"].get("size", 0), v["file"].get("sha256", ""),
+         v["file"]["name"].lstrip("/"), v.get("added", 0))
+        for pkg, p in d["packages"].items() for v in p.get("versions", {}).values()])
+    c.execute("CREATE INDEX ix_pkg ON versions(pkg, vc)")
+    c.commit()
+    c.close()
+    tmp.replace(FD_DB)
+    js.unlink(missing_ok=True)
+
+
+def _abi_rank(abi):
+    """По-малко = по-добре за ARM устройство (Onyx Boox): arm64 > armv7 > универсално > x86."""
+    abis = abi.split(",") if abi else []
+    for n, want in enumerate(config.FDROID_ABIS):
+        if want in abis:
+            return n
+    return len(config.FDROID_ABIS) if not abis else 99
+
+
+def _fd_versions(pkg):
+    if not FD_DB.exists():
+        threading.Thread(target=fdroid_refresh, daemon=True).start()
+        return None
+    with sqlite3.connect(f"file:{FD_DB}?mode=ro", uri=True) as c:
+        return c.execute("SELECT vc, vname, abi, size, sha256, file FROM versions WHERE pkg=? ORDER BY vc DESC",
+                         (pkg,)).fetchall()
+
+
 def files_fdroid(pkg):
-    j = S.get(f"https://f-droid.org/api/v1/packages/{pkg}", timeout=TIMEOUT)
-    if j.status_code == 404:
+    rows = _fd_versions(pkg)
+    if rows is None:  # индексът още се сваля: без архитектура и SHA256
+        j = S.get(f"https://f-droid.org/api/v1/packages/{pkg}", timeout=TIMEOUT)
+        if j.status_code == 404:
+            raise ValueError("Няма такъв пакет в F-Droid")
+        rows = [(p["versionCode"], p.get("versionName", ""), "?", 0, "", "") for p in j.json().get("packages") or []]
+    if not rows:
         raise ValueError("Няма такъв пакет в F-Droid")
-    j = j.json()
-    sug = j.get("suggestedVersionCode")
-    files = [{"key": str(p["versionCode"]), "name": f"{pkg}_{p['versionCode']}.apk",
-              "label": p.get("versionName", "") + (" (препоръчана)" if p["versionCode"] == sug else ""),
-              "size": 0, "sha256": False} for p in (j.get("packages") or [])[:6]]
-    return {"files": files, "info": {"PackageName": pkg, "version": next(
-        (p.get("versionName") for p in j.get("packages") or [] if p["versionCode"] == sug), ""),
-        "ShortDescription": "подписан APK от F-Droid", "PackageUrl": f"https://f-droid.org/packages/{pkg}/"}}
+    latest = rows[0][1]
+    best = min((r for r in rows if r[1] == latest), key=lambda r: (_abi_rank(r[2]), -r[0]))
+    files = []
+    for vc, vname, abi, size, sha, _ in rows[:9]:
+        label = f"{vname} · {abi.replace(',', ', ') if abi else 'всички архитектури'}"
+        if vc == best[0] and abi != "?":
+            label += " (препоръчана за ARM / Boox)"
+        files.append({"key": str(vc), "name": f"{pkg}_{vc}.apk", "label": label, "size": size, "sha256": bool(sha)})
+    files.sort(key=lambda f: f["key"] != str(best[0]))   # препоръчаната най-отгоре
+    return {"files": files, "info": {"PackageName": pkg, "version": latest,
+                                     "ShortDescription": "подписан APK от F-Droid",
+                                     "PackageUrl": f"https://f-droid.org/packages/{pkg}/"}}
 
 
 def get_fdroid(pkg, key, title):
     if not key.isdigit():
         raise ValueError("Невалиден ключ")
+    row = next((r for r in _fd_versions(pkg) or [] if str(r[0]) == key), None)
+    vname, abi, sha = (row[1], row[2], row[4] or None) if row else (key, "", None)
     url = f"https://f-droid.org/repo/{pkg}_{key}.apk"
-    vname = next((f["label"].split(" ")[0] for f in files_fdroid(pkg)["files"] if f["key"] == key), "") or key
-    name = f"{title or pkg} {vname} ({key}).apk"
-    return fetch.start(title or pkg, "APK", _dest("Android", name), lambda: (url, None), S)
+    name = f"{title or pkg} {vname}{' ' + abi.split(',')[0] if abi else ''} ({key}).apk"
+    return fetch.start(title or pkg, "APK", _dest("Android", name), lambda: (url, sha), S)
 
 
 # ---------------------------------------------------------------- общо
@@ -348,3 +432,8 @@ def files(provider, id):
 
 def get(provider, id, key, title=""):
     return _check(provider, id)[3](id, key, title)
+
+
+if __name__ == "__main__":
+    if "--fdroid-index" in sys.argv:
+        _build_fdroid_index()

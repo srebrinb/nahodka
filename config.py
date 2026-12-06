@@ -113,6 +113,8 @@ PROWLARR_TIMEOUT = 60
 
 # GitHub API (софтуер): без токен 60 заявки/час, с токен 5000. Токен без права (public_repo не е нужен).
 GITHUB_TOKEN = _env("BGT_GITHUB_TOKEN", "")   # в local.env
+# F-Droid: предпочитани архитектури за APK (Onyx Boox и повечето телефони са ARM)
+FDROID_ABIS = _env("BGT_FDROID_ABIS", "arm64-v8a,armeabi-v7a").split(",")
 
 HOST = _env("BGT_HOST", "0.0.0.0")
 PORT = int(_env("BGT_PORT", "8765"))

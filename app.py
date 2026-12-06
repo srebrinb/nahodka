@@ -9,6 +9,7 @@ import uvicorn
 from fastapi import Body, FastAPI, HTTPException
 from fastapi.responses import FileResponse
 
+import books
 import config
 import prowlarr
 import subjobs
@@ -309,6 +310,28 @@ def add(hash: str = Body(..., embed=True), auto_subs: bool = Body(False, embed=T
     where_to = "" if r["kind"] in config.VIDEO_KINDS else f" → {savepath_for(r['kind'])}"
     return {"ok": ok, "msg": ("Добавен в qBittorrent" + where_to + (" + авто субтитри" if auto_subs else ""))
             if ok else f"qBittorrent отказа: {msg}"}
+
+
+# ---------------------------------------------------------------- отворени архиви (книги)
+
+@app.get("/api/books/search")
+def books_search(q: str = "", kind: str = "books"):
+    results, errors = books.search_all(q, kind)
+    return {"results": results[:150], "errors": errors, "dir": config.OTHER_DIR}
+
+
+@app.post("/api/books/get")
+def books_get(provider: str = Body(...), id: str = Body(...), fmt: str = Body(...),
+              title: str = Body(""), author: str = Body(""), kind: str = Body("book")):
+    try:
+        return books.start_download(provider, id, fmt, title, author, kind)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/books/jobs")
+def books_jobs():
+    return books.list_jobs()
 
 
 # ---------------------------------------------------------------- свалени + субтитри

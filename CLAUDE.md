@@ -38,6 +38,7 @@ python app.py       # http://127.0.0.1:8765 (слуша на 0.0.0.0, т.е. и 
 | `app.py` | FastAPI: `/api/live`, `/api/search`, `/api/seeds`, `/api/add`, `/api/status`, `/api/library/rescan`, `/api/library/dupes` |
 | `subtitles.py` | BG субтитри: търсене в opensubtitles.org / subsunacs.net / subs.sab.bz, оценка спрямо релийза, теглене, разархивиране, UTF-8, махане на реклами, запис `<видео>.bg.srt` |
 | `subjobs.py` | Пътища на торентите (`/mnt/SSD1TG/` → `N:\`), видео файлове в торент, опашка `data/subs.db` за торенти, които още се теглят (фонова нишка на 60 s) |
+| `books.py` | Отворени архиви: търсене (Читанка, Gutenberg, Standard Ebooks, Internet Archive, LibriVox) и фоново теглене в `OTHER_DIR/<Books|Audiobooks>` |
 | `static/index.html` | Целият UI (vanilla JS, тъмна тема): раздели „Търсене“ и „Свалени“, прозорец за субтитри |
 
 ## Данни (установени факти)
@@ -212,6 +213,30 @@ python app.py       # http://127.0.0.1:8765 (слуша на 0.0.0.0, т.е. и 
   и сканиране на книги (още не се ползва). Потребителят ще направи отделна точка на монтиране по-късно.
 - Потребителят чете на лаптоп и на **Onyx Boox** (Android, чете EPUB/FB2/PDF/DjVu) — без предпочитан формат.
 - Библиотеката (M:/N:/Kodi) се проверява само за видео; `group_info` пропуска невидео редовете.
-- Следващи стъпки по плана: (б) Читанка + Gutenberg + Internet Archive като източници с директно HTTP теглене
-  в `OTHER_DIR`; (в) софтуер от GitHub Releases / F-Droid; (г) „Имаш ли го“ за книги (сканиране на `OTHER_DIR`
+- Следващи стъпки по плана: (в) софтуер от GitHub Releases / F-Droid; (г) „Имаш ли го“ за книги (сканиране на `OTHER_DIR`
   / Calibre `metadata.db`).
+
+## Отворени архиви с книги (`books.py`, добавено 2026-12-06)
+- Блокът „📚 Отворени архиви“ в UI се показва над торентите, когато типът е Книги / Е-книги / Аудиокниги.
+  `/api/books/search?q=&kind=`, `/api/books/get` (provider, id, fmt, title, author, kind → фонова задача),
+  `/api/books/jobs`. Файлът е `OTHER_DIR/<Books|Audiobooks>/<Автор - Заглавие>.<ext>`; съществуващ не се
+  презаписва („Вече е свален“), а `owned` се смята по норм. име на файловете в тези папки.
+- Източници (проверени 2026-12-06):
+  - **Читанка**: `books/search.json`, `texts/search.json`, `search.json` (лица) → `person/<slug>.json` (книгите на
+    автора). Теглене **само на книги**: `/book/<id>-<slug>.<epub|fb2.zip|txt.zip>` (редирект към m3.chitanka.info).
+    `/text/…` е зад Cloudflare challenge → само линк в браузъра. Записи с `removedNotice` се пропускат.
+  - **Project Gutenberg**: OPDS `/ebooks/search.opds/?query=`; теглене `/ebooks/<id>.epub3.images|kf8.images|txt.utf-8`.
+    Gutendex (gutendex.com) не отговаряше. Без автор OPDS дава „N downloads“ в content – филтрира се.
+  - **Standard Ebooks**: OPDS е само за дарители (401); търси се през публичната страница `/ebooks?query=`.
+    Свалянето минава през страница с еднократен `download-token` (и капан „ban your IP“) → **само в браузъра**.
+  - **Internet Archive**: `advancedsearch.php` само в курирани библиотечни колекции (`IA_COLLECTIONS`: americana,
+    toronto…), без `inlibrary/printdisabled/lendinglibrary` и `access-restricted-item`. **Полето licenseurl не
+    се ползва** – попълва се от качващия (пиратски качвания от z-lib са с „public domain“). Кирилицата се търси и
+    транслитерирана (`common.translit`). Файлът се избира от `/metadata/<id>` (EPUB / Text PDF / DjVu).
+  - **LibriVox**: `api/feed/audiobooks/?title=^…` (после `author=`), ZIP с MP3 от archive.org.
+- Сигурност: URL се строи на сървъра; `books.VALID` проверява id/формат преди задачата; ако сайтът върне HTML
+  вместо файл → грешка „отвори в браузъра“ (защитите не се заобикалят).
+- Тествано: търсене в петте източника; теглене Читанка (EPUB, FB2), Gutenberg (EPUB), IA (PDF) в тестова папка;
+  UI в headless Edge през CDP (`websocket` модулът го има), вкл. бутона „⬇ EPUB“ до „✔ EPUB“. LibriVox ZIP не е
+  теглен (само адресът). В истинския `N:\Other` още нищо не е записвано.
+- JS проверка без node: headless Edge (`msedge --headless --dump-dom`) + `new Function(скрипта)`.

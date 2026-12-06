@@ -26,6 +26,11 @@ def norm(s):
     return s.replace(" ", "")
 
 
+def translit(s):
+    """Кирилица -> латиница, интервалите остават („под игото“ -> „pod igoto“)."""
+    return "".join(_BG.get(c, _BG.get(c.lower(), c)) for c in s or "")
+
+
 def _first(v):
     if isinstance(v, list):
         return v[0] if v else None

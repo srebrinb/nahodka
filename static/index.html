@@ -61,6 +61,10 @@ dialog h4{margin:12px 0 4px}dialog .p{font-family:Consolas,monospace;font-size:1
 #subf{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:8px 0}
 #subf input{width:90px}#subf input#st_title{width:260px}
 .sc{font-weight:700}.sc.hi{color:var(--ok)}.sc.mid{color:var(--warn)}.sc.lo{color:var(--mute)}
+.arch td.fm{white-space:nowrap}.arch td.fm button,.arch td.fm a.fmb{padding:2px 7px;font-size:12px;margin:1px}
+.arch td.name a{color:inherit;text-decoration:none}.arch td.name a:hover{text-decoration:underline}
+.arch a.fmb{display:inline-block;border:1px solid var(--mute);border-radius:4px;color:inherit;text-decoration:none}
+.arch .own{color:var(--ok);font-size:12px}.arch .err{color:var(--warn);font-size:12px}
 @media(max-width:800px){.hide-m{display:none}}
 </style>
 </head>
@@ -92,7 +96,7 @@ dialog h4{margin:12px 0 4px}dialog .p{font-family:Consolas,monospace;font-size:1
   </form>
   <div class="status" id="st"></div>
 </header>
-<main><div id="out"><div class="empty">Въведи заглавие или натисни „Търси“ за най-новите.</div></div><div id="pager"></div>
+<main><div id="arch"></div><div id="out"><div class="empty">Въведи заглавие или натисни „Търси“ за най-новите.</div></div><div id="pager"></div>
   <div id="dls" style="display:none">
     <div class="bar" style="margin-bottom:10px"><label class="chk"><input type="checkbox" id="dl_all" onchange="loadDownloads()">Всички торенти (не само добавените оттук)</label>
       <button onclick="loadDownloads()">↻ Обнови</button></div>
@@ -148,6 +152,7 @@ function params() {
 }
 
 async function search(append=false) {
+  if (!append) searchArchives();
   if (!append) { page = 0; groups = []; $("#out").innerHTML = '<div class="empty">Търся…</div>'; }
   const live = status.live && $("#live").checked && $("#q").value.trim().length >= 2;
   const resp = await fetch((live ? "/api/live?" : "/api/search?") + params());
@@ -231,10 +236,66 @@ async function addT(hash, btn) {
   } catch (e) { btn.disabled = false; btn.textContent = "⬇ Изтегли"; toast("Грешка: " + e, "err"); }
 }
 
+// ---------------------------------------------------------------- Отворени архиви (книги)
+const ARCH_KINDS = new Set(["books", "book", "audiobook"]);
+const FMT = f => ({"fb2.zip": "FB2", "txt.zip": "TXT", "mp3.zip": "MP3 ZIP", kepub: "KEPUB"}[f] || f.toUpperCase());
+let arch = [], archAll = false, archSeq = 0;
+
+async function searchArchives() {
+  const k = $("#kind").value, q = $("#q").value.trim(), box = $("#arch"), seq = ++archSeq;
+  archAll = false;
+  if (!ARCH_KINDS.has(k) || q.length < 2) { box.innerHTML = ""; return; }
+  box.innerHTML = `<section class="group arch"><div class="gh"><h3>📚 Отворени архиви</h3></div>
+    <div class="src">Търся в Читанка, Project Gutenberg, Standard Ebooks, Internet Archive, LibriVox…</div></section>`;
+  let r;
+  try { r = await (await fetch("/api/books/search?" + new URLSearchParams({q, kind: k}))).json(); }
+  catch (e) { r = {results: [], errors: {"": String(e)}}; }
+  if (seq !== archSeq) return;  // междувременно е пуснато ново търсене
+  arch = r.results; renderArch(r.errors, r.dir);
+}
+
+function renderArch(errors = {}, dir = "") {
+  const lim = archAll ? arch.length : 12;
+  const rows = arch.slice(0, lim).map((b, i) => {
+    const fm = b.formats.map(f => b.direct
+      ? `<button onclick="getBook(${i},'${f}',this)" title="Свали в ${esc(dir)}">⬇ ${FMT(f)}</button>`
+      : `<a class="fmb" href="${esc(b.links[f] || b.url)}" target="_blank" rel="noopener" title="${esc(b.note)}">↗ ${FMT(f)}</a>`).join("");
+    return `<tr><td class="name"><a href="${esc(b.url)}" target="_blank" rel="noopener">${b.kind === "audiobook" ? "🎧 " : ""}${esc(b.title)}</a>
+        ${b.owned ? '<span class="own">✔ свален</span>' : ""}${b.note && b.direct ? ` <span class="src">${esc(b.note)}</span>` : ""}</td>
+      <td>${esc(b.author)}</td><td class="hide-m">${b.year ?? ""}</td><td class="hide-m">${esc(b.lang)}</td>
+      <td class="src">${esc(b.source)}</td><td class="fm">${fm}</td></tr>`;
+  }).join("");
+  const errs = Object.entries(errors).map(([k, v]) => `<div class="err">⚠ ${esc(k)}: ${esc(v)}</div>`).join("");
+  $("#arch").innerHTML = `<section class="group arch"><div class="gh"><h3>📚 Отворени архиви</h3>
+      <span class="tag">${arch.length} резултата</span><span class="src">⬇ сваля в ${esc(dir)} · ↗ отваря в браузъра</span></div>
+    ${arch.length ? `<div class="tb"><table><tr><th>Заглавие</th><th>Автор</th><th class="hide-m">Година</th><th class="hide-m">Език</th>
+      <th>Източник</th><th>Формати</th></tr>${rows}</table></div>` : '<div class="src">Няма резултати в архивите.</div>'}
+    ${arch.length > lim ? `<div class="more" onclick="archAll=true;renderArch()">Покажи всички ${arch.length}</div>` : ""}${errs}</section>`;
+}
+
+async function getBook(i, fmt, btn) {
+  const b = arch[i];
+  btn.disabled = true; btn.textContent = "…";
+  try {
+    const r = await fetch("/api/books/get", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({provider: b.provider, id: b.id, fmt, title: b.title, author: b.author, kind: b.kind})});
+    let j = await r.json();
+    if (!r.ok) throw new Error(j.detail || "Грешка");
+    while (j.status === "running") {
+      await new Promise(ok => setTimeout(ok, 1000));
+      j = (await (await fetch("/api/books/jobs")).json()).find(x => x.id === j.id) || {status: "error", msg: "задачата изчезна"};
+      if (j.status === "running") btn.textContent = j.total ? Math.round(100 * j.done / j.total) + "%" : fmtSize(j.done) || "…";
+    }
+    if (j.status !== "done") throw new Error(j.msg);
+    btn.outerHTML = `<span class="own" title="${esc(j.path)}">✔ ${FMT(fmt)}</span>`;
+    toast(j.msg || "Свалено", "ok");
+  } catch (e) { btn.disabled = false; btn.textContent = "⬇ " + FMT(fmt); toast(String(e.message || e), "err"); }
+}
+
 // ---------------------------------------------------------------- Свалени + субтитри
 function showTab(t) {
   $("#tab_s").classList.toggle("on", t === "s"); $("#tab_d").classList.toggle("on", t === "d");
-  $("#out").style.display = $("#pager").style.display = t === "s" ? "" : "none";
+  $("#out").style.display = $("#pager").style.display = $("#arch").style.display = t === "s" ? "" : "none";
   $("#dls").style.display = t === "d" ? "" : "none";
   if (t === "d") loadDownloads();
 }

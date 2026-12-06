@@ -2,6 +2,7 @@
 import os
 import re
 import sqlite3
+import threading
 import time
 from collections import Counter
 
@@ -11,7 +12,9 @@ from fastapi.responses import FileResponse
 
 import books
 import config
+import fetch
 import prowlarr
+import software
 import subjobs
 import subtitles
 import trackers
@@ -329,9 +332,35 @@ def books_get(provider: str = Body(...), id: str = Body(...), fmt: str = Body(..
         raise HTTPException(400, str(e))
 
 
+@app.get("/api/soft/search")
+def soft_search(q: str = ""):
+    results, errors = software.search_all(q)
+    return {"results": results, "errors": errors, "dir": os.path.join(config.OTHER_DIR, config.KIND_SUBDIRS["software"])}
+
+
+@app.get("/api/soft/files")
+def soft_files(provider: str, id: str):
+    try:
+        return software.files(provider, id)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    except Exception as e:
+        raise HTTPException(502, str(e)[:300])
+
+
+@app.post("/api/soft/get")
+def soft_get(provider: str = Body(...), id: str = Body(...), key: str = Body(...), title: str = Body("")):
+    try:
+        return software.get(provider, id, key, title)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    except Exception as e:
+        raise HTTPException(502, str(e)[:300])
+
+
 @app.get("/api/books/jobs")
 def books_jobs():
-    return books.list_jobs()
+    return fetch.list_jobs()
 
 
 # ---------------------------------------------------------------- свалени + субтитри
@@ -432,6 +461,7 @@ def subs_auto(hash: str = Body(..., embed=True)):
 @app.on_event("startup")
 def _start_jobs():
     jobs.start()
+    threading.Thread(target=software.winget_refresh, daemon=True).start()  # индексът на winget (веднъж седмично)
     # библиотека от друга машина (напр. копирана от Windows в Docker) или липсваща -> сканира се наново
     if not any(it["path"].startswith(tuple(config.LIBRARY_ROOTS)) for it in lib.items):
         lib.rescan()

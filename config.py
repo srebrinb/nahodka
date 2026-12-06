@@ -107,5 +107,8 @@ PROWLARR_URL = _env("BGT_PROWLARR_URL", "http://192.168.1.10:9696")
 PROWLARR_KEY = _env("BGT_PROWLARR_KEY", "")   # в local.env
 PROWLARR_TIMEOUT = 60
 
+# GitHub API (софтуер): без токен 60 заявки/час, с токен 5000. Токен без права (public_repo не е нужен).
+GITHUB_TOKEN = _env("BGT_GITHUB_TOKEN", "")   # в local.env
+
 HOST = _env("BGT_HOST", "0.0.0.0")
 PORT = int(_env("BGT_PORT", "8765"))

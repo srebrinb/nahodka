@@ -15,6 +15,8 @@ python app.py          # http://127.0.0.1:8765  (или start.bat)
 Настройки — `config.py`; тайните (напр. `BGT_PROWLARR_KEY=…`) в `local.env` до него (не влиза в git).
 При тип „Книги“ се търси и в отворени архиви (Читанка, Project Gutenberg, Standard Ebooks, Internet Archive,
 LibriVox); книгите оттам се свалят директно в `N:\Other\Books` (`BGT_OTHER_DIR`).
+При тип „Софтуер“/„Игри“ се търси и във winget, F-Droid и GitHub Releases; файловете се свалят в
+`N:\Other\Software` с проверка на SHA256, когато източникът го дава (за GitHub: по желание `BGT_GITHUB_TOKEN`).
 Торентите с книги, софтуер и игри се свалят в `BGT_QBIT_OTHER_SAVEPATH` (по подразбиране `/mnt/SSD1TG/Other` = `N:\Other`).
 Останало от настройките — `config.py` (qBittorrent адрес/парола/папка, дискове, тракери).
 

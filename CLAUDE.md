@@ -39,6 +39,8 @@ python app.py       # http://127.0.0.1:8765 (слуша на 0.0.0.0, т.е. и 
 | `subtitles.py` | BG субтитри: търсене в opensubtitles.org / subsunacs.net / subs.sab.bz, оценка спрямо релийза, теглене, разархивиране, UTF-8, махане на реклами, запис `<видео>.bg.srt` |
 | `subjobs.py` | Пътища на торентите (`/mnt/SSD1TG/` → `N:\`), видео файлове в торент, опашка `data/subs.db` за торенти, които още се теглят (фонова нишка на 60 s) |
 | `books.py` | Отворени архиви: търсене (Читанка, Gutenberg, Standard Ebooks, Internet Archive, LibriVox) и фоново теглене в `OTHER_DIR/<Books|Audiobooks>` |
+| `software.py` | Свободен софтуер: winget (локален индекс `data/winget.db`), GitHub Releases, F-Droid; файлове при поискване |
+| `fetch.py` | Общи фонови HTTP тегления с прогрес и проверка на SHA256 (книги и софтуер) |
 | `static/index.html` | Целият UI (vanilla JS, тъмна тема): раздели „Търсене“ и „Свалени“, прозорец за субтитри |
 
 ## Данни (установени факти)
@@ -213,7 +215,7 @@ python app.py       # http://127.0.0.1:8765 (слуша на 0.0.0.0, т.е. и 
   и сканиране на книги (още не се ползва). Потребителят ще направи отделна точка на монтиране по-късно.
 - Потребителят чете на лаптоп и на **Onyx Boox** (Android, чете EPUB/FB2/PDF/DjVu) — без предпочитан формат.
 - Библиотеката (M:/N:/Kodi) се проверява само за видео; `group_info` пропуска невидео редовете.
-- Следващи стъпки по плана: (в) софтуер от GitHub Releases / F-Droid; (г) „Имаш ли го“ за книги (сканиране на `OTHER_DIR`
+- Следващи стъпки по плана: (г) „Имаш ли го“ за книги (сканиране на `OTHER_DIR`
   / Calibre `metadata.db`).
 
 ## Отворени архиви с книги (`books.py`, добавено 2026-12-06)
@@ -240,3 +242,22 @@ python app.py       # http://127.0.0.1:8765 (слуша на 0.0.0.0, т.е. и 
   UI в headless Edge през CDP (`websocket` модулът го има), вкл. бутона „⬇ EPUB“ до „✔ EPUB“. LibriVox ZIP не е
   теглен (само адресът). В истинския `N:\Other` още нищо не е записвано.
 - JS проверка без node: headless Edge (`msedge --headless --dump-dom`) + `new Function(скрипта)`.
+
+## Свободен софтуер (`software.py`, добавено 2026-12-06)
+- Блокът „💾 Свободен софтуер“ се показва при тип Софтуер или Игри (вместо „Отворени архиви“, същият `#arch`).
+  `/api/soft/search?q=`, `/api/soft/files?provider=&id=` (файловете се взимат при поискване, бутон „Файлове ▾“),
+  `/api/soft/get` (provider, id, key, title). Задачите са общи с книгите: `fetch.py`, `/api/books/jobs`.
+  Файловете отиват в `OTHER_DIR/Software/<пакет версия>/<файл>`; APK-тата в `Software/Android/`.
+- **winget**: официалният индекс `https://cdn.winget.microsoft.com/cache/source.msix` (~23 MB) → `Public/index.db`
+  → `data/winget.db`; обновява се при старт и при търсене, ако е по-стар от 7 дни (~5 s). Таблици: `manifest`
+  (id, name, version, pathpart → `pathparts` верига = път към манифеста в CDN). Манифестът е обединен YAML;
+  PyYAML го няма, затова `parse_manifest()` е минимален парсер (корен + `Installers`, наследява InstallerType/Scope).
+  Тегли се `InstallerUrl` (само https) и се проверява `InstallerSha256`. `source2.msix` (v2) не се ползва:
+  данните за версиите там са MSZIP-компресирани.
+- **GitHub**: `search/repositories` (без токен 10/мин, 60 заявки/час общо; `BGT_GITHUB_TOKEN` в `local.env`).
+  Файлове от последния не-pre-release; SHA256 от полето `digest` на asset-а. Адресът трябва да е
+  `https://github.com/<repo>/releases/download/…`.
+- **F-Droid**: търсене `search.f-droid.org/api/search_apps`, версии `f-droid.org/api/v1/packages/<pkg>`, APK
+  `f-droid.org/repo/<pkg>_<versionCode>.apk` (без SHA256, но APK-то е подписано). Полезно за Onyx Boox.
+- Тествано: търсене в трите (7zip, koreader, libreoffice); теглене 7-Zip от winget и 7zr.exe от GitHub с ✔ SHA256;
+  грешен SHA256 → файлът се изтрива; APK от F-Droid; UI в headless Edge (търсене → „Файлове ▾“ → „⬇ Изтегли“).

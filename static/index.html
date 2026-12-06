@@ -244,6 +244,7 @@ let arch = [], archAll = false, archSeq = 0;
 async function searchArchives() {
   const k = $("#kind").value, q = $("#q").value.trim(), box = $("#arch"), seq = ++archSeq;
   archAll = false;
+  if (SOFT_KINDS.has(k) && q.length >= 2) return searchSoftware(q, seq);
   if (!ARCH_KINDS.has(k) || q.length < 2) { box.innerHTML = ""; return; }
   box.innerHTML = `<section class="group arch"><div class="gh"><h3>📚 Отворени архиви</h3></div>
     <div class="src">Търся в Читанка, Project Gutenberg, Standard Ebooks, Internet Archive, LibriVox…</div></section>`;
@@ -279,17 +280,83 @@ async function getBook(i, fmt, btn) {
   try {
     const r = await fetch("/api/books/get", {method: "POST", headers: {"Content-Type": "application/json"},
       body: JSON.stringify({provider: b.provider, id: b.id, fmt, title: b.title, author: b.author, kind: b.kind})});
-    let j = await r.json();
-    if (!r.ok) throw new Error(j.detail || "Грешка");
-    while (j.status === "running") {
-      await new Promise(ok => setTimeout(ok, 1000));
-      j = (await (await fetch("/api/books/jobs")).json()).find(x => x.id === j.id) || {status: "error", msg: "задачата изчезна"};
-      if (j.status === "running") btn.textContent = j.total ? Math.round(100 * j.done / j.total) + "%" : fmtSize(j.done) || "…";
-    }
-    if (j.status !== "done") throw new Error(j.msg);
+    const j = await waitJob(r, btn);
     btn.outerHTML = `<span class="own" title="${esc(j.path)}">✔ ${FMT(fmt)}</span>`;
     toast(j.msg || "Свалено", "ok");
   } catch (e) { btn.disabled = false; btn.textContent = "⬇ " + FMT(fmt); toast(String(e.message || e), "err"); }
+}
+
+// фонова задача за теглене (книги, софтуер): показва % в бутона, връща крайното състояние
+async function waitJob(resp, btn) {
+  let j = await resp.json();
+  if (!resp.ok) throw new Error(j.detail || "Грешка");
+  while (j.status === "running") {
+    await new Promise(ok => setTimeout(ok, 1000));
+    j = (await (await fetch("/api/books/jobs")).json()).find(x => x.id === j.id) || {status: "error", msg: "задачата изчезна"};
+    if (j.status === "running") btn.textContent = j.total ? Math.round(100 * j.done / j.total) + "%" : fmtSize(j.done) || "…";
+  }
+  if (j.status !== "done") throw new Error(j.msg);
+  return j;
+}
+
+// ---------------------------------------------------------------- Свободен софтуер (winget, GitHub, F-Droid)
+const SOFT_KINDS = new Set(["software", "game"]);
+let soft = [];
+
+async function searchSoftware(q, seq) {
+  const box = $("#arch");
+  box.innerHTML = `<section class="group arch"><div class="gh"><h3>💾 Свободен софтуер</h3></div>
+    <div class="src">Търся в winget, F-Droid и GitHub…</div></section>`;
+  let r;
+  try { r = await (await fetch("/api/soft/search?" + new URLSearchParams({q}))).json(); }
+  catch (e) { r = {results: [], errors: {"": String(e)}}; }
+  if (seq !== archSeq) return;
+  soft = r.results; renderSoft(r.errors, r.dir);
+}
+
+function renderSoft(errors = {}, dir = "") {
+  const lim = archAll ? soft.length : 15;
+  const rows = soft.slice(0, lim).map((p, i) => `<tr><td class="name"><a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.name)}</a>
+        <br><span class="src">${esc(p.desc)}</span></td><td>${esc(p.version)}</td><td class="hide-m">${esc(p.platform)}</td>
+      <td class="src">${esc(p.source)} ${esc(p.extra)}</td><td class="fm"><button onclick="softFiles(${i},this)">Файлове ▾</button></td></tr>
+      <tr id="sf${i}" style="display:none"><td colspan="5"></td></tr>`).join("");
+  const errs = Object.entries(errors).map(([k, v]) => `<div class="err">⚠ ${esc(k)}: ${esc(v)}</div>`).join("");
+  $("#arch").innerHTML = `<section class="group arch"><div class="gh"><h3>💾 Свободен софтуер</h3>
+      <span class="tag">${soft.length} пакета</span><span class="src">⬇ сваля в ${esc(dir)} · 🔒 = проверка на SHA256</span></div>
+    ${soft.length ? `<div class="tb"><table><tr><th>Пакет</th><th>Версия</th><th class="hide-m">Платформа</th><th>Източник</th><th></th></tr>${rows}</table></div>`
+      : '<div class="src">Няма резултати.</div>'}
+    ${soft.length > lim ? `<div class="more" onclick="archAll=true;renderSoft()">Покажи всички ${soft.length}</div>` : ""}${errs}</section>`;
+}
+
+async function softFiles(i, btn) {
+  const tr = $("#sf" + i), td = tr.firstElementChild, p = soft[i];
+  if (tr.style.display === "") { tr.style.display = "none"; btn.textContent = "Файлове ▾"; return; }
+  tr.style.display = ""; btn.textContent = "Файлове ▴";
+  if (p._files) return;
+  td.innerHTML = '<span class="src">Зареждам…</span>';
+  const r = await fetch("/api/soft/files?" + new URLSearchParams({provider: p.provider, id: p.id}));
+  const j = await r.json();
+  if (!r.ok) { td.innerHTML = `<div class="err">⚠ ${esc(j.detail)}</div>`; return; }
+  p._files = j.files;
+  const inf = j.info;
+  td.innerHTML = `<div class="src">${esc(inf.PackageName)} ${esc(inf.version)}${inf.Publisher ? " · " + esc(inf.Publisher) : ""}${inf.License ? " · " + esc(inf.License) : ""}${inf.Published ? " · " + esc(inf.Published) : ""}
+      ${inf.ShortDescription ? " — " + esc(inf.ShortDescription) : ""}</div>` +
+    (j.files.length ? `<table>${j.files.map((f, k) => `<tr><td class="name">${esc(f.name || "(инсталатор)")}</td><td>${esc(f.label)}</td>
+        <td class="num">${fmtSize(f.size)}</td><td>${f.sha256 ? "🔒" : ""}</td>
+        <td><button class="dl" onclick="getSoft(${i},${k},this)">⬇ Изтегли</button></td></tr>`).join("")}</table>`
+      : '<div class="src">Няма файлове за теглене.</div>');
+}
+
+async function getSoft(i, k, btn) {
+  const p = soft[i], f = p._files[k];
+  btn.disabled = true; btn.textContent = "…";
+  try {
+    const r = await fetch("/api/soft/get", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({provider: p.provider, id: p.id, key: f.key, title: p.name})});
+    const j = await waitJob(r, btn);
+    btn.outerHTML = `<span class="own" title="${esc(j.path)}">✔ свален</span>`;
+    toast(j.msg || "Свалено", "ok");
+  } catch (e) { btn.disabled = false; btn.textContent = "⬇ Изтегли"; toast(String(e.message || e), "err"); }
 }
 
 // ---------------------------------------------------------------- Свалени + субтитри

@@ -6,11 +6,7 @@
 
 URL за теглене се строи на сървъра от provider + id + fmt; от клиента не се приема адрес.
 """
-import os
 import re
-import threading
-import time
-import uuid
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -19,10 +15,10 @@ from urllib.parse import quote
 import requests
 
 import config
+import fetch
 from common import norm, translit
 
 TIMEOUT = 25
-MAX_BYTES = 3 * 1024 ** 3
 S = requests.Session()
 S.headers["User-Agent"] = config.HTTP_UA
 
@@ -331,9 +327,7 @@ def search_all(q, kind="books"):
 # ---------------------------------------------------------------- теглене (фонови задачи)
 
 def file_stem(author, title):
-    s = f"{author} - {title}" if author else title
-    s = re.sub(r'[<>:"/\\|?*\x00-\x1f]', " ", s)
-    return re.sub(r"\s+", " ", s).strip(" .")[:150] or "book"
+    return fetch.safe_name(f"{author} - {title}" if author else title) or "book"
 
 
 # допустими id и формати по източник (проверяват се преди да тръгне задачата)
@@ -347,10 +341,6 @@ VALID = {
 EXT = {"epub": "epub", "fb2.zip": "fb2.zip", "txt.zip": "txt.zip", "azw3": "azw3", "txt": "txt",
        "pdf": "pdf", "djvu": "djvu", "mp3.zip": "zip"}
 
-jobs = {}
-_lock = threading.Lock()
-
-
 def start_download(provider, id, fmt, title, author, kind):
     if provider not in PROVIDERS or not PROVIDERS[provider][2]:
         raise ValueError("Този източник се тегли само през браузъра")
@@ -359,49 +349,4 @@ def start_download(provider, id, fmt, title, author, kind):
         raise ValueError("Невалиден id или формат")
     kind = kind if kind in ("book", "audiobook") else "book"
     dest = Path(config.OTHER_DIR) / config.KIND_SUBDIRS[kind] / f"{file_stem(author, title)}.{EXT[fmt]}"
-    if dest.exists():
-        return {"id": None, "status": "done", "path": str(dest), "msg": "Вече е свален"}
-    jid = uuid.uuid4().hex[:12]
-    job = {"id": jid, "status": "running", "title": title, "fmt": fmt, "path": str(dest), "done": 0,
-           "total": 0, "msg": "", "t": time.time()}
-    with _lock:
-        if len(jobs) > 200:
-            for k in sorted(jobs, key=lambda k: jobs[k]["t"])[:100]:
-                jobs.pop(k)
-        jobs[jid] = job
-    threading.Thread(target=_run, args=(job, provider, id, fmt, dest), daemon=True).start()
-    return job
-
-
-def _run(job, provider, id, fmt, dest):
-    tmp = dest.with_name(dest.name + ".part")
-    try:
-        url = PROVIDERS[provider][2](id, fmt)
-        with S.get(url, stream=True, timeout=TIMEOUT, allow_redirects=True) as r:
-            r.raise_for_status()
-            ctype = r.headers.get("Content-Type", "")
-            if "text/html" in ctype:
-                raise RuntimeError("Сайтът върна страница вместо файл (проверка/лимит) – отвори в браузъра")
-            job["total"] = int(r.headers.get("Content-Length") or 0)
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            with open(tmp, "wb") as f:
-                for chunk in r.iter_content(1 << 16):
-                    f.write(chunk)
-                    job["done"] += len(chunk)
-                    if job["done"] > MAX_BYTES:
-                        raise RuntimeError("Файлът е прекалено голям")
-        if job["done"] < 512:
-            raise RuntimeError("Празен файл")
-        os.replace(tmp, dest)
-        job["status"], job["msg"] = "done", f"Записан: {dest}"
-    except Exception as e:
-        job["status"], job["msg"] = "error", str(e)[:300]
-        try:
-            tmp.unlink(missing_ok=True)
-        except OSError:
-            pass
-
-
-def list_jobs():
-    with _lock:
-        return sorted(jobs.values(), key=lambda j: -j["t"])[:30]
+    return fetch.start(title, fmt, dest, lambda: (PROVIDERS[provider][2](id, fmt), None), S)

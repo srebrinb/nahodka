@@ -18,6 +18,7 @@ services:
       BGT_PROWLARR_URL: ${PROWLARR_URL:-http://192.168.1.10:9696}
       BGT_PROWLARR_KEY: ${PROWLARR_KEY:-}
       BGT_QBIT_OTHER_SAVEPATH: ${QBIT_OTHER_SAVEPATH:-/mnt/SSD1TG/Other}
+      BGT_GITHUB_TOKEN: ${GITHUB_TOKEN:-}
     volumes:
       - ./data:/data                                  # индекс, библиотека, опашка за субтитри
       - ./files:/files:ro                             # jsonl/csv дъмповете

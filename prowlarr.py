@@ -8,9 +8,11 @@ import config
 from indexer import make_row
 
 COLS = ("hash", "source", "title", "description", "upload_date", "cat1", "cat2", "size", "bgaudio", "kind",
-        "ptitle", "ntitle", "alts", "year", "season", "episode", "res", "vcodec", "src", "gkey")
+        "ptitle", "ntitle", "alts", "year", "season", "episode", "res", "vcodec", "src", "gkey", "author")
 # Newznab категории (хилядите) -> горните категории на каталога
 CATS = {1: "Игри", 2: "Филми", 3: "Музика", 4: "Програми", 5: "Сериали", 6: "XXX", 7: "Книги"}
+# подкатегории, които принадлежат другаде: Audio/Audiobook -> книги, PC/Games -> игри
+SUBCATS = {3030: "Книги", 4050: "Игри"}
 _BG_AUDIO = re.compile(r"bg[\s._-]*audio|бг[\s._-]*аудио", re.I)
 _HASH = re.compile(r"[0-9a-f]{40}")
 
@@ -19,10 +21,13 @@ def enabled():
     return bool(config.PROWLARR_URL and config.PROWLARR_KEY)
 
 
-def search(q):
-    """-> списък редове като тези в catalog.db + seeders/leechers/live_url/has_hash."""
+def search(q, categories=None):
+    """-> списък редове като тези в catalog.db + seeders/leechers/live_url/has_hash.
+    categories: Newznab категории (2000 филми, 5000 сериали, 7000 книги, 4000 софтуер, 1000 игри…)."""
+    params = [("query", q), ("type", "search"), ("limit", 200)]
+    params += [("categories", c) for c in categories or []]
     r = requests.get(f"{config.PROWLARR_URL}/api/v1/search", timeout=config.PROWLARR_TIMEOUT,
-                     params={"query": q, "type": "search", "limit": 200},
+                     params=params,
                      headers={"X-Api-Key": config.PROWLARR_KEY})
     r.raise_for_status()
     out, seen = [], set()
@@ -45,7 +50,7 @@ def search(q):
         title = x.get("title") or ""
         row = dict(zip(COLS, make_row((x.get("indexer") or "prowlarr", {
             "magnet": "btih:" + h, "title": title, "description": "",
-            "categories_path": [CATS.get(cid // 1000, "Други"),
+            "categories_path": [SUBCATS.get(cid) or CATS.get(cid // 1000, "Други"),
                                 next((c.get("name") or "" for c in cats if c.get("id") == cid), "")],
             # някои тракери не дават дата и Prowlarr слага „сега“
             "upload_date": (x.get("publishDate") or "")[:10] if x.get("ageMinutes", 0) >= 1 else "",

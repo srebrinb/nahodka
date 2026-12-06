@@ -28,6 +28,20 @@ live_cache = {}  # hash -> ред от последните живи търсе�
 PAGE = 30
 RES_SD = ("", "360p", "480p", "540p", "576p")
 _CYR = re.compile(r"[а-яА-Я]")
+# филтър „Тип“ в UI -> стойности на torrents.kind
+KIND_FILTER = {"video": ("movie", "episode", "season"), "movie": ("movie",), "series": ("episode", "season"),
+               "book": ("book",), "audiobook": ("audiobook",), "comic": ("comic",), "magazine": ("magazine",),
+               "books": ("book", "audiobook", "comic", "magazine"), "software": ("software",),
+               "game": ("game",), "other": ("other",)}
+# тип -> Newznab категория за Prowlarr (живо търсене)
+KIND_NEWZNAB = {"video": [2000, 5000], "movie": [2000], "series": [5000], "book": [7000], "audiobook": [3030, 7000],
+                "comic": [7030], "magazine": [7010], "books": [7000, 3030], "software": [4000], "game": [1000]}
+
+
+def gkey_name(g):
+    """Заглавната част на gkey: 'b|zaglavie|avtor' -> 'zaglavie', 'ime|2010' -> 'ime'."""
+    head, _, rest = g.partition("|")
+    return rest.split("|")[0] if len(head) == 1 and head in "xbacmsg" else head
 
 
 def db():
@@ -46,8 +60,12 @@ def fts_query(q):
     return " AND ".join(parts)
 
 
-def filters(cat, bg, res):
+def filters(cat, bg, res, kind=""):
     where, args = [], []
+    if kind in KIND_FILTER:
+        ks = KIND_FILTER[kind]
+        where.append(f"t.kind IN ({','.join('?' * len(ks))})")
+        args += ks
     if cat:
         c1, _, c2 = cat.partition("/")
         where.append("t.cat1=?")
@@ -77,7 +95,7 @@ def cached_seeds(c, hashes):
 
 def row_dict(r):
     return {k: r[k] for k in ("hash", "source", "title", "upload_date", "cat1", "cat2", "size",
-                              "bgaudio", "res", "vcodec", "src", "kind", "description")}
+                              "bgaudio", "res", "vcodec", "src", "kind", "description", "author")}
 
 
 def group_info(rows):
@@ -86,7 +104,7 @@ def group_info(rows):
     keys, nmset = set(), set()
     alt_bg = None
     for r in rows:
-        if r["kind"] == "other":
+        if r["kind"] not in config.VIDEO_KINDS:  # библиотеката засега е само видео
             continue
         alts = [a for a in (r["alts"] or "").split("|") if a]
         k, n = torrent_keys(r["ntitle"], alts, r["year"], r["season"], r["episode"], r["kind"])
@@ -98,7 +116,9 @@ def group_info(rows):
                     alt_bg = re.sub(r"\s*[\(\[].*$", "", part).strip()
                     break
     status, items = lib.match(keys, nmset) if keys or nmset else (None, [])
+    authors = Counter(r["author"] for r in rows if r["author"])
     return {
+        "author": authors.most_common(1)[0][0] if authors else "",
         "gkey": first["gkey"], "title": names.most_common(1)[0][0], "alt": alt_bg,
         "year": first["year"], "season": first["season"], "episode": first["episode"],
         "kind": first["kind"], "cat": f'{first["cat1"]} / {first["cat2"]}'.strip(" /"),
@@ -116,9 +136,9 @@ def index():
 
 @app.get("/api/search")
 def search(q: str = "", cat: str = "", bg: bool = False, res: str = "", hide_owned: bool = False,
-           sort: str = "rel", page: int = 0):
+           sort: str = "rel", page: int = 0, kind: str = ""):
     c = db()
-    where, args = filters(cat, bg, res)
+    where, args = filters(cat, bg, res, kind)
     fq = fts_query(q)
     if fq:
         sql = ("SELECT t.* FROM torrents_fts JOIN torrents t ON t.id=torrents_fts.rowid "
@@ -146,7 +166,7 @@ def search(q: str = "", cat: str = "", bg: bool = False, res: str = "", hide_own
         g = order[i]
         i += 1
         members = matched[g]
-        name = g[2:] if g.startswith("x|") else g.split("|")[0]
+        name = gkey_name(g)
         if len(name) >= 2:
             more = c.execute("SELECT t.* FROM torrents t WHERE t.gkey=?" +
                              "".join(f" AND {w}" for w in where) +
@@ -174,20 +194,23 @@ def search(q: str = "", cat: str = "", bg: bool = False, res: str = "", hide_own
 
 
 @app.get("/api/live")
-def live(q: str = "", bg: bool = False, res: str = "", hide_owned: bool = False, sort: str = "rel"):
+def live(q: str = "", bg: bool = False, res: str = "", hide_owned: bool = False, sort: str = "rel",
+         kind: str = ""):
     """Живо търсене през Prowlarr; към всяка група се добавят и версиите от локалния индекс."""
     if not prowlarr.enabled():
         raise HTTPException(400, "Prowlarr не е настроен (config.py)")
     if len(q.strip()) < 2:
         raise HTTPException(400, "Живото търсене иска поне 2 символа")
     try:
-        rows = prowlarr.search(q.strip())
+        rows = prowlarr.search(q.strip(), KIND_NEWZNAB.get(kind))
     except Exception as e:
         raise HTTPException(502, f"Prowlarr: {e}")
     if len(live_cache) > 20000:
         live_cache.clear()
     for r in rows:
         live_cache[r["hash"]] = r
+    if kind in KIND_FILTER:
+        rows = [r for r in rows if r["kind"] in KIND_FILTER[kind]]
     if bg:
         rows = [r for r in rows if r["bgaudio"]]
     if res:
@@ -205,13 +228,13 @@ def live(q: str = "", bg: bool = False, res: str = "", hide_owned: bool = False,
         order.sort(key=lambda g: max(r["seeders"] or 0 for r in matched[g]), reverse=True)
 
     c = db()
-    where, args = filters("", bg, res)
+    where, args = filters("", bg, res, kind)
     qinfo = qb.torrents()
     groups, skipped = [], 0
     for g in order:
         members = matched[g]
         have = {r["hash"] for r in members}
-        name = g[2:] if g.startswith("x|") else g.split("|")[0]
+        name = gkey_name(g)
         local = [] if len(name) < 2 else [r for r in c.execute(
             "SELECT t.* FROM torrents t WHERE t.gkey=?" + "".join(f" AND {w}" for w in where) +
             " ORDER BY t.upload_date DESC LIMIT 80", [g, *args]) if r["hash"] not in have]
@@ -255,6 +278,14 @@ def seeds(hashes: list[str] = Body(..., embed=True), force: bool = Body(False, e
     return have
 
 
+def savepath_for(kind):
+    """Видеото отива в основната папка; всичко останало в OTHER (по подпапки по тип)."""
+    if kind in config.VIDEO_KINDS:
+        return config.QBIT_SAVEPATH
+    sub = config.KIND_SUBDIRS.get(kind)
+    return config.QBIT_OTHER_SAVEPATH.rstrip("/") + ("/" + sub if sub else "")
+
+
 @app.post("/api/add")
 def add(hash: str = Body(..., embed=True), auto_subs: bool = Body(False, embed=True)):
     c = db()
@@ -267,14 +298,16 @@ def add(hash: str = Body(..., embed=True), auto_subs: bool = Body(False, embed=T
     if hash.lower() in qb.torrents(max_age=0):
         return {"ok": True, "msg": "Вече е в qBittorrent"}
     try:
-        ok, msg = qb.add(hash.lower(), r["title"], url=lv["live_url"] if lv else None)
+        ok, msg = qb.add(hash.lower(), r["title"], savepath=savepath_for(r["kind"]),
+                         url=lv["live_url"] if lv else None)
     except Exception as e:
         raise HTTPException(502, f"qBittorrent: {e}")
     # без истински hash торентът не може да се проследи за субтитри
-    auto_subs = auto_subs and r["kind"] != "other" and (not lv or lv["has_hash"])
+    auto_subs = auto_subs and r["kind"] in config.VIDEO_KINDS and (not lv or lv["has_hash"])
     if ok and auto_subs:
         jobs.add(hash, r["title"])
-    return {"ok": ok, "msg": ("Добавен в qBittorrent" + (" + авто субтитри" if auto_subs else ""))
+    where_to = "" if r["kind"] in config.VIDEO_KINDS else f" → {savepath_for(r['kind'])}"
+    return {"ok": ok, "msg": ("Добавен в qBittorrent" + where_to + (" + авто субтитри" if auto_subs else ""))
             if ok else f"qBittorrent отказа: {msg}"}
 
 
@@ -392,7 +425,8 @@ def status():
     qinfo = qb.torrents()
     return {"torrents": n, "categories": tops, "subcategories": cats,
             "library": len(lib.items), "library_built": lib.built, "scanning": lib.scanning,
-            "live": prowlarr.enabled(), "qbit_ok": qb._info_t > 0, "qbit_count": len(qinfo), "savepath": config.QBIT_SAVEPATH}
+            "live": prowlarr.enabled(), "qbit_ok": qb._info_t > 0, "qbit_count": len(qinfo), "savepath": config.QBIT_SAVEPATH,
+            "other_dir": config.OTHER_DIR}
 
 
 @app.post("/api/library/rescan")

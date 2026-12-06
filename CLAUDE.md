@@ -186,3 +186,32 @@ python app.py       # http://127.0.0.1:8765 (слуша на 0.0.0.0, т.е. и 
 ## Конвенции
 - Текстовете в UI и коментарите са на български.
 - Скриптовете за временни проверки се държат извън проекта (в scratchpad).
+
+## Книги, софтуер, игри (добавено 2026-12-06)
+- **Цел на потребителя**: освен филми да се търсят и свалят книги, софтуер и др. от торенти и от
+  **легални** отворени архиви. Проектът е в GitHub (публичен): https://github.com/srebrinb/nahodka.
+  **LibGen / Anna's Archive / Z-Library не се вграждат** (сенчести библиотеки); вместо тях — Читанка,
+  Gutenberg, Standard Ebooks, Internet Archive (само свободно свалими), arXiv/DOAB, GitHub Releases, F-Droid.
+- Тайните са в `local.env` (git-ignored, редове `BGT_ИМЕ=стойност`, четат се в началото на `config.py`).
+  Prowlarr ключът е **само** там. Не връщай ключове в кода.
+- Нови `kind`: `book`, `audiobook`, `comic`, `magazine` (от `BOOK_CATEGORIES`), `software`, `game`
+  (`SOFT_CATEGORIES` / `GAME_CATEGORIES`); `config.VIDEO_KINDS` = movie/episode/season. Разпознаване без
+  guessit: `common.parse_book()` (автор/заглавие от описанието на кирилица „Автор - Заглавие (година)“, АренаBG
+  „Заглавие – Автор“, „X by Author“) и `common.parse_soft()` (име, версия, платформа).
+  - Колоните се ползват повторно: при книги `res` = формат (EPUB/PDF/…), при софтуер `res` = версия,
+    `vcodec` = платформа. Нова колона `author`.
+  - `gkey`: `b|заглавие|фамилия` (книга), `a|…` аудио, `c|…` комикс, `m|пълно заглавие` (списания не се
+    групират), `s|име` / `g|име` (всички версии заедно). `app.gkey_name()` вади заглавната част.
+- `python indexer.py --reparse` преизчислява само невидео редовете на място (~15 s, добавя колоната
+  `author`), без 40-минутното реиндексиране. FTS не се пипа.
+- Филтър „Тип“ (`kind=` в `/api/search` и `/api/live`); при живо търсене типът става Newznab категории за
+  Prowlarr (7000 книги, 3030 аудиокниги, 4000 софтуер, 1000 игри; 4050 PC/Games → „Игри“).
+- Теглене: видео → `QBIT_SAVEPATH`; останалото → `QBIT_OTHER_SAVEPATH/<Books|Audiobooks|Comics|Magazines|
+  Software|Games>` (`BGT_QBIT_OTHER_SAVEPATH`, по подразбиране `/mnt/SSD1TG/Other` = `N:\Other`).
+  `OTHER_DIR` (`BGT_OTHER_DIR`, по подразбиране `DRIVE_N + "Other"`) е локалният път — за директни тегления
+  и сканиране на книги (още не се ползва). Потребителят ще направи отделна точка на монтиране по-късно.
+- Потребителят чете на лаптоп и на **Onyx Boox** (Android, чете EPUB/FB2/PDF/DjVu) — без предпочитан формат.
+- Библиотеката (M:/N:/Kodi) се проверява само за видео; `group_info` пропуска невидео редовете.
+- Следващи стъпки по плана: (б) Читанка + Gutenberg + Internet Archive като източници с директно HTTP теглене
+  в `OTHER_DIR`; (в) софтуер от GitHub Releases / F-Droid; (г) „Имаш ли го“ за книги (сканиране на `OTHER_DIR`
+  / Calibre `metadata.db`).

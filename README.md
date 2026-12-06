@@ -7,11 +7,14 @@
 ```
 pip install fastapi guessit uvicorn requests
 python indexer.py      # еднократно (и при нов дъмп), ~40 мин -> data/catalog.db
+python indexer.py --reparse   # само преразпознаване на книги/софтуер/игри (~15 s)
 python library.py      # сканира M:, N: и Kodi -> data/library.json (може и от бутона в UI)
 python app.py          # http://127.0.0.1:8765  (или start.bat)
 ```
 
-Настройки — `config.py` (qBittorrent адрес/парола/папка, дискове, тракери).
+Настройки — `config.py`; тайните (напр. `BGT_PROWLARR_KEY=…`) в `local.env` до него (не влиза в git).
+Книги, софтуер и игри се свалят в `BGT_QBIT_OTHER_SAVEPATH` (по подразбиране `/mnt/SSD1TG/Other` = `N:\Other`).
+Останало от настройките — `config.py` (qBittorrent адрес/парола/папка, дискове, тракери).
 
 ## Как работи
 

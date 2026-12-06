@@ -69,7 +69,15 @@ dialog h4{margin:12px 0 4px}dialog .p{font-family:Consolas,monospace;font-size:1
   <form class="bar" id="f">
     <div class="tabs"><button type="button" id="tab_s" class="on" onclick="showTab('s')">Търсене</button>
       <button type="button" id="tab_d" onclick="showTab('d')">Свалени</button></div>
-    <input type="search" id="q" placeholder="Търси филм, сериал, … (латиница или кирилица)" autofocus>
+    <input type="search" id="q" placeholder="Търси филм, сериал, книга, програма… (латиница или кирилица)" autofocus>
+    <select id="kind" title="Тип съдържание">
+      <option value="">Всички типове</option><option value="video">🎬 Видео</option>
+      <option value="movie">  └ Филми</option><option value="series">  └ Сериали</option>
+      <option value="books">📚 Книги (всички)</option><option value="book">  └ Е-книги</option>
+      <option value="audiobook">  └ Аудиокниги</option><option value="comic">  └ Комикси</option>
+      <option value="magazine">  └ Списания</option>
+      <option value="software">💾 Софтуер</option><option value="game">🎮 Игри</option><option value="other">Друго</option>
+    </select>
     <select id="cat"><option value="">Всички категории</option></select>
     <select id="res">
       <option value="">Всяко качество</option><option value="sd">SD</option>
@@ -97,6 +105,8 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const fmtSize = b => !b ? "" : b >= 1073741824 ? (b/1073741824).toFixed(2)+" GB" : (b/1048576).toFixed(0)+" MB";
 let page = 0, groups = [], status = {};
+const BOOKS = new Set(["book", "audiobook", "comic", "magazine"]), SOFT = new Set(["software", "game"]);
+const KIND_ICON = {book: "📖 ", audiobook: "🎧 ", comic: "🗯 ", magazine: "📰 ", software: "💾 ", game: "🎮 "};
 
 function toast(msg, cls="") {
   const t = document.createElement("div"); t.className = "toast " + cls; t.textContent = msg;
@@ -119,7 +129,7 @@ async function loadStatus() {
     <span>Библиотека: ${status.library} файла (сканирана ${built})
       <button onclick="rescan()">${status.scanning ? "сканира…" : "Пресканирай M:/N:"}</button>
       <button onclick="showDupes()">Дубликати</button></span>
-    <span style="color:${status.qbit_ok ? "var(--ok)" : "var(--bad)"}">qBittorrent: ${status.qbit_ok ? status.qbit_count + " торента" : "няма връзка"} → ${esc(status.savepath)}</span>`;
+    <span style="color:${status.qbit_ok ? "var(--ok)" : "var(--bad)"}">qBittorrent: ${status.qbit_ok ? status.qbit_count + " торента" : "няма връзка"} → ${esc(status.savepath)} (останалото: ${esc(status.other_dir)})</span>`;
   if (status.scanning) setTimeout(loadStatus, 3000);
 }
 
@@ -133,7 +143,7 @@ async function showDupes() {
 }
 
 function params() {
-  return new URLSearchParams({q: $("#q").value, cat: $("#cat").value, res: $("#res").value, sort: $("#sort").value,
+  return new URLSearchParams({q: $("#q").value, kind: $("#kind").value, cat: $("#cat").value, res: $("#res").value, sort: $("#sort").value,
     bg: $("#bg").checked, hide_owned: $("#hide").checked, page});
 }
 
@@ -166,7 +176,7 @@ function renderGroup(g, idx) {
   const lib = g.lib === "yes" ? `<span class="lib yes" onclick="this.closest('.group').querySelector('.libd').classList.toggle('open')">✔ Имаш го (${g.lib_items.length})</span>`
             : g.lib === "maybe" ? `<span class="lib maybe" onclick="this.closest('.group').querySelector('.libd').classList.toggle('open')">? Възможно (${g.lib_items.length})</span>` : "";
   const libd = g.lib_items.map(i => `<div>${i.missing ? "⚠ само в Kodi: " : ""}${esc(i.path)} · ${fmtSize(i.size)} ${esc(i.res)}${i.kodi ? " · Kodi: „" + esc(i.kodi) + "“" : ""}${!i.missing && /\.(mkv|avi|mp4|m4v|ts|m2ts|wmv|mpg|mpeg|mov|divx|webm)$/i.test(i.path) ? `<button class="subbtn" data-path="${esc(i.path)}" onclick="openSubs({path:this.dataset.path})">🔤 Субтитри</button>` : ""}</div>`).join("");
-  el.innerHTML = `<div class="gh"><h3>${esc(g.title)}${g.year ? " (" + g.year + ")" : ""}${ep}</h3>
+  el.innerHTML = `<div class="gh"><h3>${KIND_ICON[g.kind] || ""}${esc(g.title)}${g.author ? ` <span class="alt">— ${esc(g.author)}</span>` : ""}${g.year && !SOFT.has(g.kind) ? " (" + g.year + ")" : ""}${ep}</h3>
       ${g.alt ? `<span class="alt">${esc(g.alt)}</span>` : ""}<span class="tag">${esc(g.cat)}</span>
       <span class="tag">${g.versions.length} версии</span>${lib}
       <button style="margin-left:auto;padding:2px 8px;font-size:12px" onclick="fetchSeeds([groups[${idx}]],true)">↻ сийдъри</button></div>
@@ -188,11 +198,12 @@ function renderVersions(el, g) {
       `<button class="dl" onclick="addT('${v.hash}', this)">⬇ Изтегли</button>`;
     return `<tr class="${v.hash === best ? "fast" : ""} ${s && s.s === 0 ? "dead" : ""}">
       <td class="name" title="${esc(v.description)}">${esc(v.title)} ${v.bgaudio ? '<span class="bgaud">BG</span>' : ""}</td>
-      <td>${esc(v.res)}</td><td class="hide-m">${esc(v.vcodec)}</td>
+      <td>${esc(v.res)}</td><td class="hide-m">${esc(BOOKS.has(g.kind) ? v.author : v.vcodec)}</td>
       <td class="num">${fmtSize(v.size)}</td><td class="num">${seedCell}</td>
       <td class="hide-m src">${v.live ? "📡 " : ""}${esc(v.source)}${v.upload_date ? " · " + esc(v.upload_date) : ""}</td><td>${q}</td></tr>`;
   }).join("");
-  el.querySelector(".tb").innerHTML = `<table><tr><th>Версия</th><th>Качество</th><th class="hide-m">Кодек</th>
+  const [c1, c2] = BOOKS.has(g.kind) ? ["Формат", "Автор"] : SOFT.has(g.kind) ? ["Версия", "Платформа"] : ["Качество", "Кодек"];
+  el.querySelector(".tb").innerHTML = `<table><tr><th>Версия</th><th>${c1}</th><th class="hide-m">${c2}</th>
     <th class="num">Размер</th><th class="num" title="сийдъри / личъри по публичните тракери">S / L</th><th class="hide-m">Сайт · дата</th><th></th></tr>${rows}</table>` +
     (vs.length > limit ? `<div class="more" onclick="groups[${el.id.slice(1)}]._all=1;renderVersions(this.closest('.group'),groups[${el.id.slice(1)}])">Покажи всички ${vs.length} версии</div>` : "");
 }
@@ -302,7 +313,7 @@ $("#live").onchange = () => { try { localStorage.setItem("live", $("#live").chec
 $("#autosubs").onchange = () => { try { localStorage.setItem("autosubs", $("#autosubs").checked ? "1" : "0"); } catch (e) {} };
 
 $("#f").onsubmit = e => { e.preventDefault(); search(); };
-["#cat", "#res", "#sort", "#bg", "#hide"].forEach(s => $(s).onchange = () => search());
+["#kind", "#cat", "#res", "#sort", "#bg", "#hide"].forEach(s => $(s).onchange = () => search());
 loadStatus();
 </script>
 </body>

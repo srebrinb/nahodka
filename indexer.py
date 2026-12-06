@@ -7,21 +7,31 @@ import time
 from multiprocessing import Pool
 
 import config
-from common import desc_alts, norm, parse_name, parse_size
+from common import desc_alts, norm, parse_book, parse_name, parse_size, parse_soft
 
 SCHEMA = """
 CREATE TABLE torrents(
   id INTEGER PRIMARY KEY, hash TEXT UNIQUE, source TEXT, title TEXT, description TEXT,
   upload_date TEXT, cat1 TEXT, cat2 TEXT, size INTEGER, bgaudio INTEGER,
   kind TEXT, ptitle TEXT, ntitle TEXT, alts TEXT, year INTEGER, season INTEGER, episode INTEGER,
-  res TEXT, vcodec TEXT, src TEXT, gkey TEXT);
+  res TEXT, vcodec TEXT, src TEXT, gkey TEXT, author TEXT);
 CREATE INDEX ix_gkey ON torrents(gkey);
 CREATE INDEX ix_date ON torrents(upload_date);
+CREATE INDEX ix_kind ON torrents(kind);
 CREATE VIRTUAL TABLE torrents_fts USING fts5(
   title, description, keys, content='', tokenize='unicode61 remove_diacritics 2');
 CREATE TABLE IF NOT EXISTS seeds(hash TEXT PRIMARY KEY, seeders INTEGER, leechers INTEGER,
   completed INTEGER, checked REAL);
 """
+
+
+def content_group(cat1, cat2):
+    """book | software | game | None (видео и всичко останало)"""
+    for grp, cats in (("book", config.BOOK_CATEGORIES), ("software", config.SOFT_CATEGORIES),
+                      ("game", config.GAME_CATEGORIES)):
+        if (cat1, "") in cats or (cat1, cat2) in cats:
+            return grp
+    return None
 
 
 def make_row(args):
@@ -33,7 +43,26 @@ def make_row(args):
     cats = d.get("categories_path") or [""]
     cat1, cat2 = cats[0], (cats[1] if len(cats) > 1 else "")
     title, desc = d.get("title") or "", d.get("description") or ""
-    if cat1 in config.VIDEO_CATEGORIES:
+    author = ""
+    grp = content_group(cat1, cat2)
+    if grp == "book":
+        b = parse_book(title, desc, cat2)
+        kind, ptitle, author, year = b["kind"], b["title"], b["author"], b["year"]
+        nt, s, e = norm(ptitle), None, None
+        alts = [norm(title)] if norm(title) != nt else []
+        if kind == "magazine" or len(nt) < 3:   # броевете на списания не се групират
+            gkey = "m|" + norm(title)
+        else:
+            sur = norm(author.split()[-1]) if author else ""
+            gkey = f"{kind[0]}|{nt}|{sur}"
+        res, vc, src = b["fmt"], "", ""
+    elif grp in ("software", "game"):
+        p = parse_soft(title, desc, cat2)
+        kind, ptitle, year, s, e = grp, p["title"], p["year"], None, None
+        nt, alts = norm(ptitle), []
+        gkey = f"{kind[0]}|{nt}" if len(nt) >= 3 else "x|" + norm(title)
+        res, vc, src = p["ver"], p["platform"], ""
+    elif cat1 in config.VIDEO_CATEGORIES:
         p = parse_name(title)
         alts, dyear = desc_alts(desc)
         nt = norm(p["title"])
@@ -54,7 +83,7 @@ def make_row(args):
         gkey, kind, ptitle, res, vc, src = "x|" + nt, "other", title, "", "", ""
     return (h, source, title, desc, d.get("upload_date") or "", cat1, cat2,
             parse_size(d.get("size")), int(bool(d.get("bgaudio"))), kind, ptitle, nt,
-            "|".join(alts), year, s, e, res, vc, src, gkey)
+            "|".join(alts), year, s, e, res, vc, src, gkey, author)
 
 
 def csv_records(seeds):
@@ -113,8 +142,8 @@ def main():
         db.execute("DETACH old")
     t0, n = time.time(), 0
     sql = ("INSERT OR IGNORE INTO torrents(hash,source,title,description,upload_date,cat1,cat2,size,"
-           "bgaudio,kind,ptitle,ntitle,alts,year,season,episode,res,vcodec,src,gkey) "
-           "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+           "bgaudio,kind,ptitle,ntitle,alts,year,season,episode,res,vcodec,src,gkey,author) "
+           "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
     csv_seeds = []
     with Pool() as pool:
         batch = []
@@ -143,5 +172,31 @@ def main():
     print(f"Готово за {time.time() - t0:.0f}s -> {config.CATALOG_DB}")
 
 
+def reparse():
+    """Преизчислява на място всички невидео редове (книги, софтуер, игри) — без пълно реиндексиране.
+    FTS не се пипа: там вече са заглавието и описанието."""
+    db = sqlite3.connect(config.CATALOG_DB)
+    if "author" not in {r[1] for r in db.execute("PRAGMA table_info(torrents)")}:
+        db.execute("ALTER TABLE torrents ADD COLUMN author TEXT")
+    rows = db.execute("SELECT id, hash, source, title, description, upload_date, cat1, cat2, size, bgaudio "
+                      "FROM torrents").fetchall()
+    rows = [r for r in rows if r[6] not in config.VIDEO_CATEGORIES]
+    t0, upd = time.time(), []
+    for rid, h, src, title, desc, date, c1, c2, size, bg in rows:
+        row = make_row((src, {"magnet": "btih:" + h, "title": title, "description": desc, "upload_date": date,
+                              "categories_path": [c1, c2], "size": "0 B", "bgaudio": bg}))
+        if row:
+            upd.append((*row[9:], rid))
+    db.executemany("UPDATE torrents SET kind=?, ptitle=?, ntitle=?, alts=?, year=?, season=?, episode=?, "
+                   "res=?, vcodec=?, src=?, gkey=?, author=? WHERE id=?", upd)
+    db.execute("CREATE INDEX IF NOT EXISTS ix_kind ON torrents(kind)")
+    db.commit()
+    for k, n in db.execute("SELECT kind, count(*) FROM torrents GROUP BY 1 ORDER BY 2 DESC"):
+        print(f"  {k:10} {n:,}")
+    db.close()
+    print(f"{len(upd):,} реда за {time.time() - t0:.0f}s")
+
+
 if __name__ == "__main__":
-    main()
+    import sys
+    reparse() if "--reparse" in sys.argv else main()

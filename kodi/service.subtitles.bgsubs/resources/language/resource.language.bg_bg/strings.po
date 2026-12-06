@@ -1,0 +1,58 @@
+# Kodi Media Center language file
+# Addon Name: BG Subs
+# Addon id: service.subtitles.bgsubs
+msgid ""
+msgstr ""
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Language: bg_BG\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgctxt "#32001"
+msgid "General"
+msgstr "Общи"
+
+msgctxt "#32002"
+msgid "Sites"
+msgstr "Сайтове"
+
+msgctxt "#32003"
+msgid "Matching"
+msgstr "Разпознаване"
+
+msgctxt "#32010"
+msgid "opensubtitles.org"
+msgstr "opensubtitles.org"
+
+msgctxt "#32011"
+msgid "subsunacs.net"
+msgstr "subsunacs.net"
+
+msgctxt "#32012"
+msgid "subs.sab.bz"
+msgstr "subs.sab.bz"
+
+msgctxt "#32013"
+msgid "Take the title from the file name first"
+msgstr "Първо взимай заглавието от името на файла"
+
+msgctxt "#32014"
+msgid "Use the file or folder name before the library title. Helps when a movie is wrongly identified in the library."
+msgstr "Ползва името на файла или папката преди заглавието от библиотеката. Помага, когато филмът е грешно разпознат в библиотеката."
+
+msgctxt "#32021"
+msgid "Search failed: %s"
+msgstr "Търсенето не успя: %s"
+
+msgctxt "#32022"
+msgid "Download failed. Try a result from another site."
+msgstr "Тегленето не успя. Опитай резултат от друг сайт."
+
+msgctxt "#32023"
+msgid "Cannot open the archive. Install the \"Archive support\" add-on (vfs.libarchive)."
+msgstr "Архивът не може да се отвори. Инсталирай добавката „Archive support“ (vfs.libarchive)."
+
+msgctxt "#32024"
+msgid "No subtitle file in the download"
+msgstr "В сваления файл няма субтитри"

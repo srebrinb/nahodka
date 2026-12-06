@@ -1,0 +1,10 @@
+data
+files
+kodi
+prowlarr
+MyVideos131.db
+sample.jsonl
+__pycache__
+*.pyc
+.env
+local.env

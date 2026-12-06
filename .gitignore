@@ -1,0 +1,16 @@
+# Данни и дъмпове (големи и локални)
+data/
+files/
+*.db
+*.jsonl
+!sample.jsonl
+*.csv
+
+# Тайни
+.env
+local.env
+
+# Сборки и кеш
+__pycache__/
+*.pyc
+kodi/*.zip

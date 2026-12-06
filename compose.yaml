@@ -1,0 +1,37 @@
+# BG Torrent + Prowlarr на сървъра.
+#   cp .env.example .env      # и провери пътищата в него
+#   podman compose up -d --build      (или: docker compose up -d --build)
+# Приложението: http://192.168.1.10:8765   Prowlarr: http://192.168.1.10:9696
+services:
+  bgtorrent:
+    build: .
+    image: localhost/bgtorrent:latest
+    container_name: bgtorrent
+    # мрежата на хоста: UDP scrape към тракерите и достъп до qBittorrent/Prowlarr без NAT
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      BGT_PORT: ${BGT_PORT:-8765}
+      BGT_QBIT_URL: ${QBIT_URL:-http://192.168.1.10:19080}
+      BGT_QBIT_USER: ${QBIT_USER:-}
+      BGT_QBIT_PASS: ${QBIT_PASS:-}
+      BGT_PROWLARR_URL: ${PROWLARR_URL:-http://192.168.1.10:9696}
+      BGT_PROWLARR_KEY: ${PROWLARR_KEY:-}
+    volumes:
+      - ./data:/data                                  # индекс, библиотека, опашка за субтитри
+      - ./files:/files:ro                             # jsonl/csv дъмповете
+      - ./MyVideos131.db:/kodi/MyVideos131.db:ro      # копие на базата на Kodi
+      - ${M_DIR:-/srv/nfs/shared/movies/m}:/media/M   # диск M: (субтитрите се пишат тук)
+      - ${N_DIR:-/srv/nfs/shared/movies/m2}:/media/N  # диск N: = /mnt/SSD1TG на qBittorrent
+    depends_on:
+      - prowlarr
+
+  prowlarr:
+    image: lscr.io/linuxserver/prowlarr:latest
+    container_name: prowlarr
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      TZ: Europe/Sofia
+    volumes:
+      - ${PROWLARR_CONFIG:-./prowlarr}:/config        # тракерите и API ключът на Prowlarr

@@ -81,6 +81,10 @@ GAME_CATEGORIES = {("Игри", ""), ("Андроид", "Игри")}
 # По подразбиране N:\Other = /mnt/SSD1TG/Other (виж REMOTE_PATH_MAP).
 OTHER_DIR = _env("BGT_OTHER_DIR", DRIVE_N + "Other")
 QBIT_OTHER_SAVEPATH = _env("BGT_QBIT_OTHER_SAVEPATH", "/mnt/SSD1TG/Other")
+# Книгите, които имаш: OTHER_DIR/<Books|Audiobooks|Comics|Magazines> + допълнителни папки (разделени с ;)
+# и по желание библиотека на Calibre (пълен път до metadata.db).
+BOOK_DIRS = [p for p in _env("BGT_BOOK_DIRS", "").split(";") if p.strip()]
+CALIBRE_DB = _env("BGT_CALIBRE_DB", "")
 # Подпапка по тип
 KIND_SUBDIRS = {"book": "Books", "audiobook": "Audiobooks", "comic": "Comics", "magazine": "Magazines",
                 "software": "Software", "game": "Games"}

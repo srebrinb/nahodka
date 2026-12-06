@@ -14,6 +14,7 @@ from urllib.parse import quote
 
 import requests
 
+import booklib
 import config
 import fetch
 from common import norm, translit
@@ -275,19 +276,6 @@ PROVIDERS = {
 
 # ---------------------------------------------------------------- търсене във всички
 
-def _owned():
-    """Норм. имена (без разширение) на вече свалените книги в OTHER_DIR/Books, Audiobooks…"""
-    names = set()
-    for sub in ("book", "audiobook", "comic"):
-        d = Path(config.OTHER_DIR) / config.KIND_SUBDIRS[sub]
-        try:
-            for p in d.iterdir():
-                names.add(norm(re.sub(r"(\.(fb2|txt|mp3))?\.\w+$", "", p.name)))
-        except OSError:
-            pass
-    return names
-
-
 def search_all(q, kind="books"):
     q = q.strip()
     if len(q) < 2:
@@ -300,11 +288,10 @@ def search_all(q, kind="books"):
                 results += f.result(timeout=TIMEOUT + 10)
             except Exception as e:
                 errors[PROVIDERS[name][0]] = str(e)[:200]
-    owned = _owned()
     nq = [norm(w) for w in re.findall(r"\w+", q)]
     for it in results:
         it["source"] = PROVIDERS[it["provider"]][0]
-        it["owned"] = norm(file_stem(it["author"], it["title"])) in owned
+        it["owned"] = booklib.LIB.match([(it["title"], it["author"])])[0] == "yes"
         hay = norm(f"{it['title']} {it['author']}") + norm(translit(f"{it['title']} {it['author']}"))
         it["_score"] = sum(w in hay for w in nq) * 10 + (5 if it["direct"] else 0) + \
             (3 if it["provider"] == "chitanka" else 0)

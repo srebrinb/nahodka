@@ -26,6 +26,20 @@ def norm(s):
     return s.replace(" ", "")
 
 
+_LOOSE_SUB = (("kh", "h"), ("ph", "f"), ("ck", "k"), ("q", "k"), ("w", "v"), ("x", "ks"), ("sht", "st"),
+              ("tz", "ts"), ("dzh", "dj"), ("zh", "j"))
+
+
+def loose(s):
+    """Ключ, който прощава разликите в транслитерацията: съгласните остават, групите гласни (и j/y) стават
+    една 'a'. 'Приятелят' == 'Prijateljat' == 'pratalat', 'Макфадън' == 'Makfadyn'."""
+    s = norm(s)
+    for a, b in _LOOSE_SUB:
+        s = s.replace(a, b)
+    s = re.sub(r"[aeiouyj]+", "a", s)
+    return re.sub(r"(.)\1+", r"\1", s)
+
+
 def translit(s):
     """Кирилица -> латиница, интервалите остават („под игото“ -> „pod igoto“)."""
     return "".join(_BG.get(c, _BG.get(c.lower(), c)) for c in s or "")

@@ -19,6 +19,7 @@ S.headers["User-Agent"] = config.HTTP_UA
 
 jobs = {}
 _lock = threading.Lock()
+last_done = 0.0  # кога последно е завършило теглене (библиотеката с книги се пресканира след това)
 
 
 def start(title, label, dest, resolve, session=None):
@@ -60,6 +61,8 @@ def _run(job, dest, resolve, session):
         if want and got.lower() != want.lower():
             raise RuntimeError(f"SHA256 не съвпада (очакван {want[:12]}…, получен {got[:12]}…) – файлът е изтрит")
         os.replace(tmp, dest)
+        global last_done
+        last_done = time.time()
         job["sha256"] = "проверен" if want else ""
         job["status"], job["msg"] = "done", f"Записан: {dest}" + (" (SHA256 ✔)" if want else "")
     except Exception as e:

@@ -10,6 +10,7 @@ import uvicorn
 from fastapi import Body, FastAPI, HTTPException
 from fastapi.responses import FileResponse
 
+import booklib
 import books
 import config
 import fetch
@@ -40,6 +41,9 @@ KIND_FILTER = {"video": ("movie", "episode", "season"), "movie": ("movie",), "se
 # тип -> Newznab категория за Prowlarr (живо търсене)
 KIND_NEWZNAB = {"video": [2000, 5000], "movie": [2000], "series": [5000], "book": [7000], "audiobook": [3030, 7000],
                 "comic": [7030], "magazine": [7010], "books": [7000, 3030], "software": [4000], "game": [1000]}
+
+
+BOOK_KINDS = {"book", "audiobook", "comic", "magazine"}
 
 
 def gkey_name(g):
@@ -120,6 +124,8 @@ def group_info(rows):
                     alt_bg = re.sub(r"\s*[\(\[].*$", "", part).strip()
                     break
     status, items = lib.match(keys, nmset) if keys or nmset else (None, [])
+    if first["kind"] in BOOK_KINDS:  # книгите: OTHER_DIR / BOOK_DIRS / Calibre
+        status, items = booklib.LIB.match({(r["ptitle"], r["author"]) for r in rows if r["kind"] in BOOK_KINDS})
     authors = Counter(r["author"] for r in rows if r["author"])
     return {
         "author": authors.most_common(1)[0][0] if authors else "",
@@ -477,7 +483,7 @@ def status():
     c.close()
     qinfo = qb.torrents()
     return {"torrents": n, "categories": tops, "subcategories": cats,
-            "library": len(lib.items), "library_built": lib.built, "scanning": lib.scanning,
+            "library": len(lib.items), "books": booklib.LIB.count(), "library_built": lib.built, "scanning": lib.scanning,
             "live": prowlarr.enabled(), "qbit_ok": qb._info_t > 0, "qbit_count": len(qinfo), "savepath": config.QBIT_SAVEPATH,
             "other_dir": config.OTHER_DIR}
 

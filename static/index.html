@@ -130,7 +130,7 @@ async function loadStatus() {
   $("#live_l").style.display = status.live ? "" : "none";
   const built = status.library_built ? new Date(status.library_built*1000).toLocaleString("bg") : "никога";
   $("#st").innerHTML = `<span>${status.torrents.toLocaleString("bg")} торента</span>
-    <span>Библиотека: ${status.library} файла (сканирана ${built})
+    <span>Библиотека: ${status.library} видео файла, ${status.books} книги (сканирана ${built})
       <button onclick="rescan()">${status.scanning ? "сканира…" : "Пресканирай M:/N:"}</button>
       <button onclick="showDupes()">Дубликати</button></span>
     <span style="color:${status.qbit_ok ? "var(--ok)" : "var(--bad)"}">qBittorrent: ${status.qbit_ok ? status.qbit_count + " торента" : "няма връзка"} → ${esc(status.savepath)} (останалото: ${esc(status.other_dir)})</span>`;

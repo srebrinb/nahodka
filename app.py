@@ -27,6 +27,7 @@ app = FastAPI()
 lib = Library()
 qb = QBit()
 jobs = subjobs.Jobs(qb)
+booklib.LIB.qb = qb
 
 live_cache = {}  # hash -> ред от последните живи търсения (за /api/add)
 

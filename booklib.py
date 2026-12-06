@@ -16,7 +16,7 @@ import config
 import fetch
 from common import loose, parse_book
 
-BOOK_EXT = re.compile(r"\.(epub|pdf|fb2(\.zip)?|mobi|azw3?|djvu?|cb[rz7]|txt(\.zip)?|docx?|rtf|odt|lit|kepub\.epub)$",
+BOOK_EXT = re.compile(r"\.(epub|pdf|fb2(\.zip)?|mobi|azw3?|djvu?|cb[rz7]|txt\.zip|docx?|rtf|odt|lit|kepub\.epub)$",
                       re.I)
 AUDIO_EXT = re.compile(r"\.(mp3|m4b|m4a|ogg|opus|flac|aac)$", re.I)
 TTL = 120  # секунди: папките са малки, сканира се при нужда
@@ -45,6 +45,7 @@ class BookLibrary:
         self.items, self.built = [], 0
         self._lock = threading.Lock()
         self._strong, self._weak = {}, {}
+        self.qb = None  # qbit.QBit, задава се от app.py
 
     def roots(self):
         base = Path(config.OTHER_DIR)
@@ -99,6 +100,8 @@ class BookLibrary:
                 author = b["author"] or (d.parent.name if d.parent != root else "")
                 self._add(items, d, b["title"], author, "audiobook")
         items += self._calibre()
+        have = {os.path.normcase(i["path"]) for i in items}
+        items += [i for i in self._qbit() if os.path.normcase(i["path"]) not in have]
         strong, weak = {}, {}
         for it in items:
             s, w = keys(it["title"], it["author"])
@@ -107,6 +110,38 @@ class BookLibrary:
             for k in w:
                 weak.setdefault(k, []).append(it)
         self.items, self._strong, self._weak, self.built = items, strong, weak, time.time()
+
+    def _qbit(self):
+        """Завършените торенти в QBIT_OTHER_SAVEPATH. Нужно е, защото SMB споделянето (N:) често показва остарял
+        списък на папката: нова папка от qBittorrent не се вижда при обхождане, макар че файлът е там."""
+        if not self.qb:
+            return []
+        import subjobs
+        base = config.QBIT_OTHER_SAVEPATH.rstrip("/") + "/"
+        sub2kind = {d: k for k, d in config.KIND_SUBDIRS.items()}
+        out = []
+        try:
+            tl = [t for t in self.qb.torrent_list() if t.get("progress", 0) >= 1
+                  and ((t.get("save_path") or "").rstrip("/") + "/").startswith(base)]
+        except Exception:
+            return []
+        for t in tl[:300]:
+            kind = sub2kind.get(t["save_path"][len(base):].strip("/").split("/")[0], "")
+            if kind not in ("book", "audiobook", "comic", "magazine"):
+                continue
+            local = subjobs.to_local(t.get("content_path") or "") or t.get("content_path") or t["name"]
+            b = parse_book(BOOK_EXT.sub("", t["name"]))
+            self._add(out, local, b["title"], b["author"], kind, t.get("size", 0), source="qBittorrent")
+            try:  # и отделните файлове (сборници: „Автор - Заглавие.epub“ вътре в папката)
+                files = self.qb._req("GET", "torrents/files", params={"hash": t["hash"]}).json()
+            except Exception:
+                files = []
+            for f in [f for f in files if BOOK_EXT.search(f["name"])][:30]:
+                fb = parse_book(BOOK_EXT.sub("", f["name"].rsplit("/", 1)[-1]))
+                if fb["title"] != b["title"]:
+                    self._add(out, f"{local}{os.sep}{f['name'].split('/', 1)[-1]}", fb["title"],
+                              fb["author"] or b["author"], kind, f.get("size", 0), source="qBittorrent")
+        return out
 
     def _calibre(self):
         db = config.CALIBRE_DB

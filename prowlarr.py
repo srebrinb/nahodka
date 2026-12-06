@@ -1,5 +1,6 @@
 """Живо търсене през Prowlarr (всички добавени там тракери наведнъж)."""
 import hashlib
+import html
 import re
 
 import requests
@@ -47,7 +48,7 @@ def search(q, categories=None):
         seen.add(h)
         cats = x.get("categories") or []
         cid = next((c["id"] for c in cats if c.get("id", 0) < 100000), 0)
-        title = x.get("title") or ""
+        title = html.unescape(x.get("title") or "")   # някои тракери връщат „&amp;“
         row = dict(zip(COLS, make_row((x.get("indexer") or "prowlarr", {
             "magnet": "btih:" + h, "title": title, "description": "",
             "categories_path": [SUBCATS.get(cid) or CATS.get(cid // 1000, "Други"),

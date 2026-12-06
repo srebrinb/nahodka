@@ -283,6 +283,7 @@ async function getBook(i, fmt, btn) {
     const j = await waitJob(r, btn);
     btn.outerHTML = `<span class="own" title="${esc(j.path)}">✔ ${FMT(fmt)}</span>`;
     toast(j.msg || "Свалено", "ok");
+    loadStatus();
   } catch (e) { btn.disabled = false; btn.textContent = "⬇ " + FMT(fmt); toast(String(e.message || e), "err"); }
 }
 
@@ -356,6 +357,7 @@ async function getSoft(i, k, btn) {
     const j = await waitJob(r, btn);
     btn.outerHTML = `<span class="own" title="${esc(j.path)}">✔ свален</span>`;
     toast(j.msg || "Свалено", "ok");
+    loadStatus();
   } catch (e) { btn.disabled = false; btn.textContent = "⬇ Изтегли"; toast(String(e.message || e), "err"); }
 }
 

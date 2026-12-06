@@ -233,7 +233,7 @@ def search_github(q):
 
 _PLAT = [("Android", r"\.apk$|android"), ("Windows", r"\.(exe|msi|msix)$|win(dows)?[-_.]?(x?64|32|arm)?|\bwin\b"),
          ("macOS", r"\.(dmg|pkg)$|mac|darwin|osx"), ("Linux", r"\.(deb|rpm|appimage|flatpak|snap)$|linux"),
-         ("код", r"source|\.tar\.gz$")]
+         ("код", r"source|[-_.]src\b")]
 
 
 def _plat(name):
@@ -246,7 +246,8 @@ def files_github(full):
         next((r for r in rels if not r.get("draft")), None)
     if not rel:
         raise ValueError("Няма издания (releases) в това хранилище")
-    files = [{"key": str(a["id"]), "name": a["name"], "label": _plat(a["name"]), "size": a.get("size", 0),
+    tag = rel.get("tag_name", "")
+    files = [{"key": f"{tag}|{a['id']}", "name": a["name"], "label": _plat(a["name"]), "size": a.get("size", 0),
               "sha256": bool((a.get("digest") or "").startswith("sha256:"))} for a in rel.get("assets") or []]
     return {"files": files[:60], "info": {"PackageName": full, "version": rel.get("tag_name", ""),
                                           "ShortDescription": rel.get("name") or "",
@@ -255,17 +256,21 @@ def files_github(full):
 
 
 def get_github(full, key, title):
-    if not key.isdigit():
+    tag, _, aid = key.rpartition("|")
+    if not aid.isdigit() or not tag or len(tag) > 100:
         raise ValueError("Невалиден ключ")
     repo = full.split("/")[1]
-
-    a = _gh(f"/repos/{full}/releases/assets/{key}")
+    # файлът трябва да е от точно това издание (и версията влиза в името на папката)
+    rel = _gh(f"/repos/{full}/releases/tags/{quote(tag, safe='')}")
+    a = next((x for x in rel.get("assets") or [] if str(x["id"]) == aid), None)
+    if not a:
+        raise ValueError("Файлът не е в това издание")
     url = a.get("browser_download_url", "")
     if not url.startswith(f"https://github.com/{full}/releases/download/"):
         raise ValueError("Неочакван адрес на файла")
     digest = a.get("digest") or ""
     sha = digest[7:] if digest.startswith("sha256:") else None
-    return fetch.start(title or repo, _plat(a["name"]), _dest(repo, a["name"]), lambda: (url, sha), S)
+    return fetch.start(title or repo, _plat(a["name"]), _dest(f"{repo} {tag}", a["name"]), lambda: (url, sha), S)
 
 
 # ---------------------------------------------------------------- F-Droid

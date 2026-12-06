@@ -474,14 +474,22 @@ def _start_jobs():
         lib.rescan()
 
 
+_cat_cache = {}
+
+
 @app.get("/api/status")
 def status():
-    c = db()
-    n = c.execute("SELECT count(*) FROM torrents").fetchone()[0]
-    cats = [f"{a}/{b}" if b else a for a, b, _ in c.execute(
-        "SELECT cat1, cat2, count(*) n FROM torrents GROUP BY 1,2 HAVING n>=50 ORDER BY 1, n DESC")]
+    # броенето по категории минава през целия каталог (~2–4 s) -> кеш, докато catalog.db не се смени
+    mtime = config.CATALOG_DB.stat().st_mtime
+    if _cat_cache.get("mtime") != mtime:
+        c = db()
+        n = c.execute("SELECT count(*) FROM torrents").fetchone()[0]
+        cats = [f"{a}/{b}" if b else a for a, b, _ in c.execute(
+            "SELECT cat1, cat2, count(*) n FROM torrents GROUP BY 1,2 HAVING n>=50 ORDER BY 1, n DESC")]
+        c.close()
+        _cat_cache.update(mtime=mtime, n=n, cats=cats)
+    n, cats = _cat_cache["n"], _cat_cache["cats"]
     tops = sorted({x.split("/")[0] for x in cats})
-    c.close()
     qinfo = qb.torrents()
     return {"torrents": n, "categories": tops, "subcategories": cats,
             "library": len(lib.items), "books": booklib.LIB.count(), "library_built": lib.built, "scanning": lib.scanning,

@@ -101,7 +101,9 @@ class BookLibrary:
                 self._add(items, d, b["title"], author, "audiobook")
         items += self._calibre()
         have = {os.path.normcase(i["path"]) for i in items}
-        items += [i for i in self._qbit() if os.path.normcase(i["path"]) not in have]
+        # от qBittorrent само това, което сканирането не е видяло (нито самия път, нито файл в папката му)
+        items += [i for i in self._qbit() if not any(
+            h == os.path.normcase(i["path"]) or h.startswith(os.path.normcase(i["path"]) + os.sep) for h in have)]
         strong, weak = {}, {}
         for it in items:
             s, w = keys(it["title"], it["author"])
